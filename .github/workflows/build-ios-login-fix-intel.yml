@@ -1,0 +1,42 @@
+name: Build MeloX login fix (macOS 15 Intel)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-ios-login-fix-intel.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Select Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          for candidate in /Applications/Xcode_26.3.app /Applications/Xcode.app; do
+            if [[ -d "${candidate}" ]]; then
+              sudo xcode-select -s "${candidate}/Contents/Developer"
+              break
+            fi
+          done
+          xcodebuild -version
+      - name: Build unsigned iOS IPA
+        shell: bash
+        run: bash build_ios_unsigned.sh
+      - name: Upload patched IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: MeloX-iOS-login-fix-macos15-intel
+          path: |
+            build/MeloX-iOS-unsigned.ipa
+            build/MeloX-iOS-no-watch-unsigned.ipa
+            build/ReleaseNotes.json
+            build/ReleaseNotes.md
+          if-no-files-found: error
+          retention-days: 14
