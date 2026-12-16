@@ -146,9 +146,11 @@ extension TextPVEffectPainter {
                 let angle = CGFloat(index) / CGFloat(points) * 2 * .pi
                 let spike = index.isMultiple(of: 4) ? 1.8 : 1
                 let currentRadius = radius * (0.55 + random(splatter * 100 + index) * 0.55) * spike
+                let cosine = CGFloat(cos(Double(angle)))
+                let sine = CGFloat(sin(Double(angle)))
                 let point = CGPoint(
-                    x: center.x + cos(angle) * currentRadius,
-                    y: center.y + sin(angle) * currentRadius
+                    x: center.x + cosine * currentRadius,
+                    y: center.y + sine * currentRadius
                 )
                 index == 0 ? blob.move(to: point) : blob.addLine(to: point)
             }
@@ -158,10 +160,12 @@ extension TextPVEffectPainter {
                 let angle = random(splatter * 20 + drop) * 2 * .pi
                 let distance = radius * (1.2 + random(splatter * 20 + drop + 50) * 2.2)
                 let dropRadius = 2 + random(splatter * 20 + drop + 80) * 7
+                let cosine = CGFloat(cos(Double(angle)))
+                let sine = CGFloat(sin(Double(angle)))
                 context.fill(
                     Path(ellipseIn: CGRect(
-                        x: center.x + cos(angle) * distance - dropRadius,
-                        y: center.y + sin(angle) * distance - dropRadius,
+                        x: center.x + cosine * distance - dropRadius,
+                        y: center.y + sine * distance - dropRadius,
                         width: dropRadius * 2,
                         height: dropRadius * 2
                     )),

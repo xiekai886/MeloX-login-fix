@@ -39,104 +39,110 @@ struct NowPlayingView: View {
         )
     }
 
+    // Kept as a separate builder so Xcode 26 can type-check the player screen.
+    @ViewBuilder
+    private func playerScene(proxy: GeometryProxy) -> some View {
+        ZStack {
+            if usesMonochromeLyricsBackground {
+                Color.black
+                    .ignoresSafeArea()
+            } else {
+                NowPlayingBackground(
+                    artworkURL:
+                        player.currentSong?
+                            .album?
+                            .artworkURL,
+                    beatTimeline:
+                        player.currentBeatTimeline,
+                    isBehindLyrics:
+                        page == .lyrics
+                )
+            }
+
+            if let song = player.currentSong {
+                if showsFullScreenLyrics, page == .lyrics {
+                    fullScreenLyrics(for: song)
+                } else if usesExpandedLayout {
+                    NowPlayingTabletView(
+                        page: pageSelection,
+                        pageTransition: pageTransition,
+                        song: song,
+                        hasDisplayDivision: hasDisplayDivision,
+                        lyrics: lyrics,
+                        lyricError: lyricError,
+                        highlightedLyricID: highlightedLyricID,
+                        artworkNamespace: pageArtworkNamespace,
+                        onDismiss: { dismiss() },
+                        onExpandLyrics: {
+                            showsLyricsControls = true
+                            showsFullScreenLyrics = true
+                        },
+                        onLyricsContentPrepared: {
+                            markLyricsContentPrepared(for: song.id)
+                        }
+                    )
+                } else if usesFullScreenTextPV {
+                    TextPVFullScreenPlayerView(
+                        page: pageSelection,
+                        showsControls: $showsLyricsControls,
+                        song: song,
+                        lyrics: lyrics,
+                        errorMessage: lyricError,
+                        highlightedLyricID: highlightedLyricID,
+                        onDismiss: { dismiss() },
+                        onToggleInterface:
+                            toggleLyricsControls
+                    )
+                    .transition(.opacity)
+                } else if proxy.size.width > proxy.size.height {
+                    NowPlayingLandscapeView(
+                        page: pageSelection,
+                        pageTransition: pageTransition,
+                        showsLyricsControls: showsLyricsControls,
+                        song: song,
+                        lyrics: lyrics,
+                        lyricError: lyricError,
+                        highlightedLyricID: highlightedLyricID,
+                        artworkNamespace: pageArtworkNamespace,
+                        onDismiss: { dismiss() },
+                        onInterfaceInteraction:
+                            handleLyricsInterfaceInteraction,
+                        onInterfaceVisibilityChange:
+                            setAppleMusicLyricsControlsVisible,
+                        onLyricsContentPrepared: {
+                            markLyricsContentPrepared(
+                                for: song.id
+                            )
+                        }
+                    )
+                } else {
+                    portraitContent(for: song)
+                }
+            } else {
+                ContentUnavailableView("ui.player.no_current_song", systemImage: "music.note")
+                    .foregroundStyle(.white)
+            }
+
+            if usesFullScreenTextPV,
+               showsTextPVLandscapeSuggestion,
+               proxy.size.width <= proxy.size.height {
+                Label("ui.text_pv.landscape_recommended", systemImage: "rectangle.landscape.rotate")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(.regularMaterial, in: .capsule)
+                    .shadow(color: .black.opacity(0.24), radius: 12, y: 5)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .safeAreaPadding(.top, 58)
+                    .accessibilityLabel("ui.text_pv.landscape_recommended")
+            }
+        }
+    }
+
     var body: some View {
         GeometryReader { proxy in
-            ZStack {
-                if usesMonochromeLyricsBackground {
-                    Color.black
-                        .ignoresSafeArea()
-                } else {
-                    NowPlayingBackground(
-                        artworkURL:
-                            player.currentSong?
-                                .album?
-                                .artworkURL,
-                        beatTimeline:
-                            player.currentBeatTimeline,
-                        isBehindLyrics:
-                            page == .lyrics
-                    )
-                }
-
-                if let song = player.currentSong {
-                    if showsFullScreenLyrics, page == .lyrics {
-                        fullScreenLyrics(for: song)
-                    } else if usesExpandedLayout {
-                        NowPlayingTabletView(
-                            page: pageSelection,
-                            pageTransition: pageTransition,
-                            song: song,
-                            hasDisplayDivision: hasDisplayDivision,
-                            lyrics: lyrics,
-                            lyricError: lyricError,
-                            highlightedLyricID: highlightedLyricID,
-                            artworkNamespace: pageArtworkNamespace,
-                            onDismiss: { dismiss() },
-                            onExpandLyrics: {
-                                showsLyricsControls = true
-                                showsFullScreenLyrics = true
-                            },
-                            onLyricsContentPrepared: {
-                                markLyricsContentPrepared(for: song.id)
-                            }
-                        )
-                    } else if usesFullScreenTextPV {
-                        TextPVFullScreenPlayerView(
-                            page: pageSelection,
-                            showsControls: $showsLyricsControls,
-                            song: song,
-                            lyrics: lyrics,
-                            errorMessage: lyricError,
-                            highlightedLyricID: highlightedLyricID,
-                            onDismiss: { dismiss() },
-                            onToggleInterface:
-                                toggleLyricsControls
-                        )
-                        .transition(.opacity)
-                    } else if proxy.size.width > proxy.size.height {
-                        NowPlayingLandscapeView(
-                            page: pageSelection,
-                            pageTransition: pageTransition,
-                            showsLyricsControls: showsLyricsControls,
-                            song: song,
-                            lyrics: lyrics,
-                            lyricError: lyricError,
-                            highlightedLyricID: highlightedLyricID,
-                            artworkNamespace: pageArtworkNamespace,
-                            onDismiss: { dismiss() },
-                            onInterfaceInteraction:
-                                handleLyricsInterfaceInteraction,
-                            onInterfaceVisibilityChange:
-                                setAppleMusicLyricsControlsVisible,
-                            onLyricsContentPrepared: {
-                                markLyricsContentPrepared(
-                                    for: song.id
-                                )
-                            }
-                        )
-                    } else {
-                        portraitContent(for: song)
-                    }
-                } else {
-                    ContentUnavailableView("ui.player.no_current_song", systemImage: "music.note")
-                        .foregroundStyle(.white)
-                }
-
-                if usesFullScreenTextPV,
-                   showsTextPVLandscapeSuggestion,
-                   proxy.size.width <= proxy.size.height {
-                    Label("ui.text_pv.landscape_recommended", systemImage: "rectangle.landscape.rotate")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .background(.regularMaterial, in: .capsule)
-                        .shadow(color: .black.opacity(0.24), radius: 12, y: 5)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .safeAreaPadding(.top, 58)
-                        .accessibilityLabel("ui.text_pv.landscape_recommended")
-                }
-            }
+            playerScene(proxy: proxy)
         }
         .onGeometryChange(for: CGSize.self) { proxy in
             proxy.size

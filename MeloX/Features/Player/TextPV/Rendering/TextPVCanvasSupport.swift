@@ -21,7 +21,10 @@ enum TextPVTextResources {
     static let serifFamilies: Set<String> = ["Noto Serif JP"]
     static let strokeDirections: [CGPoint] = (0..<12).map { index in
         let angle = CGFloat(index) / 12 * 2 * .pi
-        return CGPoint(x: cos(angle), y: sin(angle))
+        return CGPoint(
+            x: CGFloat(cos(Double(angle))),
+            y: CGFloat(sin(Double(angle)))
+        )
     }
 }
 
@@ -180,18 +183,19 @@ extension TextPVEffectPainter {
         height: CGFloat,
         rotation: CGFloat
     ) -> Path {
-        let cosine = cos(rotation)
-        let sine = sin(rotation)
-        let corners = [
+        let cosine = CGFloat(cos(Double(rotation)))
+        let sine = CGFloat(sin(Double(rotation)))
+        let localCorners: [CGPoint] = [
             CGPoint(x: -width / 2, y: -height / 2),
             CGPoint(x: width / 2, y: -height / 2),
             CGPoint(x: width / 2, y: height / 2),
             CGPoint(x: -width / 2, y: height / 2),
-        ].map { point in
-            CGPoint(
-                x: center.x + point.x * cosine - point.y * sine,
-                y: center.y + point.x * sine + point.y * cosine
-            )
+        ]
+        var corners: [CGPoint] = []
+        for point in localCorners {
+            let x: CGFloat = center.x + point.x * cosine - point.y * sine
+            let y: CGFloat = center.y + point.x * sine + point.y * cosine
+            corners.append(CGPoint(x: x, y: y))
         }
 
         var path = Path()
@@ -206,9 +210,11 @@ extension TextPVEffectPainter {
         for index in 0..<(points * 2) {
             let angle = CGFloat(index) * .pi / CGFloat(points) - .pi / 2
             let currentRadius = index.isMultiple(of: 2) ? radius : radius * 0.28
+            let cosine = CGFloat(cos(Double(angle)))
+            let sine = CGFloat(sin(Double(angle)))
             let point = CGPoint(
-                x: center.x + cos(angle) * currentRadius,
-                y: center.y + sin(angle) * currentRadius
+                x: center.x + cosine * currentRadius,
+                y: center.y + sine * currentRadius
             )
             index == 0 ? path.move(to: point) : path.addLine(to: point)
         }
