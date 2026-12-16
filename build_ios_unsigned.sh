@@ -82,13 +82,17 @@ esac
 
 echo "========== Build iOS Release / 构建 iOS Release（${BUILD_VARIANT}）=========="
 
+set +e
 xcodebuild clean build \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
   -configuration Release \
-  -jobs 2 \
+  -jobs 1 \
+  -quiet \
   -destination "generic/platform=iOS" \
   -derivedDataPath "$DERIVED_DATA" \
+  SWIFT_COMPILATION_MODE=singlefile \
+  COMPILER_INDEX_STORE_ENABLE=NO \
   REGISTER_APP_GROUPS=NO \
   CODE_SIGN_STYLE=Manual \
   CODE_SIGNING_ALLOWED=NO \
@@ -97,7 +101,15 @@ xcodebuild clean build \
   CODE_SIGN_ENTITLEMENTS="" \
   DEVELOPMENT_TEAM="" \
   PROVISIONING_PROFILE="" \
-  PROVISIONING_PROFILE_SPECIFIER=""
+  PROVISIONING_PROFILE_SPECIFIER="" > "$BUILD/xcodebuild.log" 2>&1
+XCODEBUILD_STATUS=$?
+set -e
+if (( XCODEBUILD_STATUS != 0 )); then
+  echo "========== Xcode build failed; log tail =========="
+  tail -n 250 "$BUILD/xcodebuild.log"
+  exit "$XCODEBUILD_STATUS"
+fi
+echo "========== Xcode build succeeded =========="
 
 APP_PATH="$(find "$DERIVED_DATA/Build/Products/Release-iphoneos" -maxdepth 2 -name "$APP_NAME.app" -type d -print -quit)"
 
