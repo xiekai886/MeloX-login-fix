@@ -86,6 +86,7 @@ xcodebuild clean build \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
   -configuration Release \
+  -jobs 2 \
   -destination "generic/platform=iOS" \
   -derivedDataPath "$DERIVED_DATA" \
   REGISTER_APP_GROUPS=NO \
