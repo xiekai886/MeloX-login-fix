@@ -136,10 +136,19 @@ final class NeteaseDirectClient {
         guard let url = URL(string: "https://interface.music.163.com\(uri)") else {
             throw APIError.requestEncoding
         }
+        // Keep this header to the credentials that the signed-in endpoint
+        // needs. Some optional desktop telemetry cookies contain whitespace,
+        // which URLSession may canonicalize differently from the official app.
+        let cookies = cookieValues
+        let credentialHeader = ["MUSIC_U", "MUSIC_A", "__csrf"].compactMap { name -> String? in
+            guard let value = nonEmpty(cookies[name]) else { return nil }
+            return "\(name)=\(value)"
+        }.joined(separator: "; ")
         return try await send(
             url: url,
             form: data,
-            userAgent: "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)"
+            userAgent: "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)",
+            cookieHeaderOverride: credentialHeader.isEmpty ? nil : credentialHeader
         )
     }
 

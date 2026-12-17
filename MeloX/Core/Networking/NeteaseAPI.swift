@@ -442,10 +442,17 @@ final class NeteaseAPI {
         } catch {
             // Keep the encrypted route as a fallback for deployments where
             // the plaintext endpoint is unavailable.
-            response = try await client.eapi(
-                "/api/song/enhance/player/url/v1",
-                data: data
-            )
+            do {
+                response = try await client.eapi(
+                    "/api/song/enhance/player/url/v1",
+                    data: data
+                )
+            } catch {
+                response = try await client.weapi(
+                    "/api/song/enhance/player/url/v1",
+                    data: data
+                )
+            }
         }
         guard let source = response.data.first(where: { $0.id == id }),
               let string = source.url,
