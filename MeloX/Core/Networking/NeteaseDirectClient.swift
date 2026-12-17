@@ -125,6 +125,24 @@ final class NeteaseDirectClient {
         return try decode(data: data, response: response)
     }
 
+    /// Plaintext interface API with the signed-in account's complete cookie
+    /// jar. The encrypted player-url route can answer -460 for sessions
+    /// imported from an official client, while this route still returns the
+    /// same playable source for the account.
+    func plaintextForm<Response: Decodable>(
+        _ uri: String,
+        data: [String: String]
+    ) async throws -> Response {
+        guard let url = URL(string: "https://interface.music.163.com\(uri)") else {
+            throw APIError.requestEncoding
+        }
+        return try await send(
+            url: url,
+            form: data,
+            userAgent: "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)"
+        )
+    }
+
     func uploadToNOS(
         fileURL: URL,
         bucket: String,

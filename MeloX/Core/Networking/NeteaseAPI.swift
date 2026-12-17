@@ -433,10 +433,20 @@ final class NeteaseAPI {
         if quality.requiresImmersiveType {
             data["immerseType"] = "c51"
         }
-        let response: SongURLResponse = try await client.eapi(
-            "/api/song/enhance/player/url/v1",
-            data: data
-        )
+        let response: SongURLResponse
+        do {
+            response = try await client.plaintextForm(
+                "/api/song/enhance/player/url/v1",
+                data: data.mapValues { String(describing: $0) }
+            )
+        } catch {
+            // Keep the encrypted route as a fallback for deployments where
+            // the plaintext endpoint is unavailable.
+            response = try await client.eapi(
+                "/api/song/enhance/player/url/v1",
+                data: data
+            )
+        }
         guard let source = response.data.first(where: { $0.id == id }),
               let string = source.url,
               let url = securePlaybackURL(from: string) else {
