@@ -1,14 +1,17 @@
+import CommonCrypto
+import CryptoKit
 import Foundation
 
 @MainActor
 final class NeteaseLoginSession {
     static let origin = URL(string: "https://music.163.com")!
-    // The public web login endpoints are subject to stricter risk control. The
-    // interface host with the official client's plaintext API headers is the
-    // combination that NetEase currently accepts for QR sign-in.
+    // NetEase's QR confirmation now rejects the old public/plaintext login
+    // endpoints with risk-control code 8821. Current clients use the EAPI
+    // transport on interface.music.163.com, including the signed request body.
     private static let apiOrigin = URL(string: "https://interface.music.163.com")!
     private static let clientUserAgent = "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)"
     private static let deviceIDDefaultsKey = "moye.MeloX.netease.login.deviceId"
+    private static let eapiKey = "e82ckenh8dichen8"
     private let session: URLSession
     private let cookies: HTTPCookieStorage
     private let deviceID: String
@@ -94,61 +97,132 @@ final class NeteaseLoginSession {
         return String((0..<length).compactMap { _ in characters.randomElement(using: &generator) })
     }
 
-    /// Plaintext API requests shaped like the official iPhone client. This is
-    /// the request form that passes QR confirmation instead of being refused
-    /// with risk-control code 8821 ("请切换其他登录方式或升级新版本再试").
-    private func clientCookieHeader(for url: URL) -> String {
+    private func cookieValues(for url: URL, overriding: String?) -> [String: String] {
         let now = Date.now
-        let jar = (cookies.cookies(for: url) ?? []).filter { cookie in
-            !cookie.name.isEmpty && !cookie.name.hasPrefix("$") && !cookie.value.isEmpty
-                && (cookie.expiresDate.map { $0 > now } ?? true)
+        var values: [String: String] = [:]
+        for cookie in cookies.cookies(for: url) ?? [] where
+            !cookie.name.isEmpty && !cookie.name.hasPrefix("$")
+                && !cookie.value.isEmpty
+                && (cookie.expiresDate.map { $0 > now } ?? true) {
+            values[cookie.name] = cookie.value
         }
-        let csrf = jar.first(where: { $0.name == "__csrf" })?.value ?? ""
+        if let overriding {
+            for item in overriding.split(separator: ";") {
+                let parts = item.split(separator: "=", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                let name = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty, !value.isEmpty { values[name] = value }
+            }
+        }
+        return values
+    }
+
+    /// Header for both EAPI's encrypted `header` object and its Cookie header.
+    private func eapiHeader(cookieValues: [String: String]) -> [String: String] {
+        let now = Date.now
         let milliseconds = Int64(now.timeIntervalSince1970 * 1_000)
         let seconds = Int64(now.timeIntervalSince1970)
-        let requestID = "\(milliseconds)_\(String(format: "%04u", UInt16.random(in: 0..<10_000)))"
-        var fields = [
-            "osver=Microsoft-Windows-10-Professional-build-19045-64bit",
-            "deviceId=\(deviceID)",
-            "os=pc",
-            "appver=3.1.17.204416",
-            "versioncode=140",
-            "mobilename=",
-            "buildver=\(seconds)",
-            "resolution=1920x1080",
-            "__csrf=\(csrf)",
-            "channel=netease",
-            "requestId=\(requestID)",
+        let requestID = "\(milliseconds)_\(String(format: "%04d", Int.random(in: 0..<10_000)))"
+        var header: [String: String] = [
+            "osver": "Microsoft-Windows-10-Professional-build-19045-64bit",
+            "deviceId": deviceID,
+            "os": "pc",
+            "appver": "3.1.17.204416",
+            "versioncode": "140",
+            "mobilename": "",
+            "buildver": String(seconds),
+            "resolution": "1920x1080",
+            "__csrf": cookieValues["__csrf"] ?? "",
+            "channel": "netease",
+            "requestId": requestID,
         ]
-        var seen = Set<String>()
-        for cookie in jar {
-            guard seen.insert(cookie.name).inserted else { continue }
-            fields.append("\(cookie.name)=\(cookie.value)")
+        for name in ["MUSIC_U", "MUSIC_A"] {
+            if let value = cookieValues[name], !value.isEmpty { header[name] = value }
         }
-        return fields.joined(separator: "; ")
+        return header
+    }
+
+    private static func serializedCookie(_ values: [String: String]) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.!~*'()")
+        return values.keys.sorted().map { key in
+            let encodedKey = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+            let rawValue = values[key] ?? ""
+            let encodedValue = rawValue.addingPercentEncoding(withAllowedCharacters: allowed) ?? rawValue
+            return "\(encodedKey)=\(encodedValue)"
+        }.joined(separator: "; ")
+    }
+
+    private static func jsonString(_ object: [String: Any]) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        guard let string = String(data: data, encoding: .utf8) else { throw URLError(.badServerResponse) }
+        return string
+    }
+
+    private static func aesECB(_ data: Data, key: String) throws -> Data {
+        var output = Data(count: data.count + kCCBlockSizeAES128)
+        let outputCapacity = output.count
+        var outputLength = 0
+        let status = output.withUnsafeMutableBytes { outputBytes in
+            data.withUnsafeBytes { dataBytes in
+                key.withCString { keyBytes in
+                    CCCrypt(
+                        CCOperation(kCCEncrypt),
+                        CCAlgorithm(kCCAlgorithmAES),
+                        CCOptions(kCCOptionPKCS7Padding) | CCOptions(kCCOptionECBMode),
+                        keyBytes,
+                        kCCKeySizeAES128,
+                        nil,
+                        dataBytes.baseAddress,
+                        data.count,
+                        outputBytes.baseAddress,
+                        outputCapacity,
+                        &outputLength
+                    )
+                }
+            }
+        }
+        guard status == kCCSuccess else { throw URLError(.badServerResponse) }
+        output.removeSubrange(outputLength..<output.count)
+        return output
     }
 
     private func request(_ route: String, form: [String: String] = [:],
                          headers: [String: String] = [:]) async throws -> Reply {
-        let url = Self.apiOrigin.appending(path: "api/" + route)
-        var request = URLRequest(url: url)
-        request.httpMethod = form.isEmpty ? "GET" : "POST"
-        request.setValue(Self.clientUserAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("application/x-www-form-urlencoded;charset=utf-8", forHTTPHeaderField: "Content-Type")
-        request.httpShouldHandleCookies = false
-        request.setValue(clientCookieHeader(for: url), forHTTPHeaderField: "Cookie")
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        if !form.isEmpty {
-            var body = URLComponents()
-            body.queryItems = form.map { URLQueryItem(name: $0.key, value: $0.value) }
-            request.httpBody = Data((body.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
+        let uri = "/api/" + route
+        guard let url = URL(string: "/eapi/" + route, relativeTo: Self.apiOrigin)?.absoluteURL else {
+            throw URLError(.badURL)
         }
+        let values = cookieValues(for: Self.apiOrigin, overriding: headers["Cookie"])
+        let clientHeader = eapiHeader(cookieValues: values)
+        var payload: [String: Any] = form
+        payload["header"] = clientHeader
+        payload["e_r"] = false
+        let json = try Self.jsonString(payload)
+        let digest = Insecure.MD5.hash(data: Data("nobody\(uri)use\(json)md5forencrypt".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let signed = "\(uri)-36cd479b6b5-\(json)-36cd479b6b5-\(digest)"
+        let encrypted = try Self.aesECB(Data(signed.utf8), key: Self.eapiKey)
+        let params = encrypted.map { String(format: "%02X", $0) }.joined()
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(Self.clientUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpShouldHandleCookies = false
+        request.setValue(Self.serializedCookie(clientHeader), forHTTPHeaderField: "Cookie")
+        for (name, value) in headers where name.lowercased() != "cookie" {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        request.httpBody = Data("params=\(params)".utf8)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let host = response.url?.host,
               host == Self.apiOrigin.host || host == Self.origin.host else { throw URLError(.badServerResponse) }
-        if let fields = http.allHeaderFields as? [String: String] {
-            let received = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
+        for (key, value) in http.allHeaderFields {
+            guard let name = key as? String, name.lowercased() == "set-cookie",
+                  let setCookie = value as? String else { continue }
+            let received = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": setCookie], for: url)
             cookies.setCookies(received, for: url, mainDocumentURL: Self.origin)
         }
         return try JSONDecoder().decode(Reply.self, from: data)
